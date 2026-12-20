@@ -341,15 +341,23 @@ class PkgCache(object):
     def get_manually_installed_packages(self):
         """ Get list of all manually installed packages (apt and flatpak) """
         installed_packages = self._get_manually_installed_debs()
-        if installed_packages is None:
-            installed_packages = []
-        flatpaks = self.get_subset_of_type("f")
-        if flatpaks:
+        flatpaks = self.get_subset_of_type("f") if self.have_flatpak else {}
+        if not flatpaks:
+            return installed_packages
+
+        try:
+            fp_sys = _flatpak.get_fp_sys()
             try:
-                refs = _flatpak.get_fp_sys().list_installed_refs(None)
-                installed = {_flatpak.make_pkg_hash(ref) for ref in refs}
-                installed_packages.extend(key for key in flatpaks if key in installed)
+                refs = fp_sys.list_installed_refs(None)
             except GLib.Error as error:
-                warn("Could not list installed Flatpaks: %s" % error)
+                # An unreadable runtime directory need not hide installed apps.
+                warn("Could not list all Flatpaks, checking apps only: %s" % error)
+                refs = fp_sys.list_installed_refs_by_kind(_flatpak.Flatpak.RefKind.APP, None)
+            installed = {_flatpak.make_pkg_hash(ref) for ref in refs}
+        except GLib.Error as error:
+            warn("Could not list installed Flatpaks: %s" % error)
+            return installed_packages
+
+        installed_packages.extend(key for key in flatpaks if key in installed)
         return installed_packages
 
